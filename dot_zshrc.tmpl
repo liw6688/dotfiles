@@ -5,9 +5,7 @@ typeset -U PATH path fpath
 # 只把真实存在的目录加进 PATH，缺失的工具不污染 PATH。
 _prepend_path() { [[ -d $1 ]] && path=("$1" $path) }
 
-_prepend_path "$HOME/.opencode/bin"           # opencode
 _prepend_path "$HOME/.kimi-code/bin"          # kimi-code
-_prepend_path "$HOME/.grok/bin"               # grok
 _prepend_path "/opt/homebrew/opt/node/bin"        # pi 需要 brew 的 node
 _prepend_path "/opt/homebrew/opt/ffmpeg-full/bin" # 完整版包含 ass/subtitles/drawtext 滤镜
 
@@ -101,6 +99,12 @@ _proxy_port_open() {
 # 只在代理确实监听时自动开启，避免 git/curl/brew 连接被拒。
 _proxy_port_open "$PROXY_HTTP_PORT" && proxy_on >/dev/null
 
+# aj-rs 初始化时需要 compdef 来注册 j、jc、jo、jco 的补全。
+if [[ -o interactive && -t 0 ]]; then
+  [[ -d ~/.grok/completions/zsh ]] && fpath=(~/.grok/completions/zsh $fpath)
+  autoload -Uz compinit && compinit -i
+fi
+
 # my own aj-rs: brew install danliustc/tap/aj-rs
 # 不要装 brew 官方的 autojump（Python 原版，没有 --init，会在每次开终端时报错）。
 command -v autojump >/dev/null 2>&1 && eval "$(autojump --init zsh)"
@@ -112,4 +116,30 @@ command -v autojump >/dev/null 2>&1 && eval "$(autojump --init zsh)"
 # export HOMEBREW_API_DOMAIN="https://mirrors.ustc.edu.cn/homebrew-bottles/api"
 # export HOMEBREW_NO_ENV_HINTS="1"
 
+# 保持 CLI 安装器设置的优先级。
+_prepend_path "$HOME/.grok/bin"
 _prepend_path "$HOME/.local/bin"
+_prepend_path "$HOME/.opencode/bin"
+
+# Interactive editing. Install with brew install zsh-autosuggestions zsh-syntax-highlighting fzf
+if [[ -o interactive && -t 0 ]]; then
+  _brew_prefix=${HOMEBREW_PREFIX:-/opt/homebrew}
+  [[ -d $_brew_prefix ]] || _brew_prefix=/usr/local
+
+  # Ctrl-R: history, Ctrl-T: paths, Alt-C: change directory, ** + Tab: fuzzy completion.
+  if [[ -r $_brew_prefix/opt/fzf/shell/key-bindings.zsh ]]; then
+    source "$_brew_prefix/opt/fzf/shell/key-bindings.zsh"
+    source "$_brew_prefix/opt/fzf/shell/completion.zsh"
+  fi
+
+  if [[ -r $_brew_prefix/share/zsh-autosuggestions/zsh-autosuggestions.zsh ]]; then
+    ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=244'
+    source "$_brew_prefix/share/zsh-autosuggestions/zsh-autosuggestions.zsh"
+  fi
+
+  # Load highlighting after all other ZLE widgets.
+  if [[ -r $_brew_prefix/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]]; then
+    source "$_brew_prefix/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
+  fi
+  unset _brew_prefix
+fi

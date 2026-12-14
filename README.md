@@ -4,13 +4,13 @@ Use [chezmoi](https://www.chezmoi.io/) to manage the dotfiles.
 
 ## Contents
 
-* zsh: minimal native shell config with a two-line ys-style prompt, aj-rs, `proxy_on`/`proxy_off` helpers, and uv-first Python defaults. No oh-my-zsh, prompt plugins, or completion setup. Proxy ports come from local template data; the proxy auto-enables only when the port is actually listening.
+* zsh: minimal native shell config with a two-line ys-style prompt, aj-rs, `proxy_on`/`proxy_off` helpers, and uv-first Python defaults. Native completion and optional Homebrew tools (`brew install zsh-autosuggestions zsh-syntax-highlighting fzf`). Right arrow accepts suggestions. Ctrl-R searches history, Ctrl-T inserts paths, and Alt-C changes directories. Proxy ports come from local template data; the proxy auto-enables only when the port is actually listening.
 * vim: minimal Vim config without plugins.
-* Hammerspoon: macOS automation, currently input method auto-switching with an on-screen hint. Apps on the Chinese list switch to Pinyin, apps on the keep list are left alone, and everything else switches to ABC. The Chinese list combines built-in rules with local template data.
+* Hammerspoon: macOS automation, currently input method auto-switching with an on-screen hint. Apps on the Chinese list switch to WeType (微信输入法) Pinyin, apps on the keep list are left alone, and everything else switches to ABC. The Chinese list combines built-in rules with local template data.
 * tmux: default `C-b` prefix, RGB/extended-keys terminal setup, mouse on, 1-based indexing. No plugin manager.
 * git: aliases, Git LFS filter config, global ignore, and `git lg`. Email, per-directory identity overrides, and per-remote identity switching for multiple GitHub accounts come from local template data, not this repo.
 * pip: pip mirror config.
-* ghostty: Solarized Light (custom palette matching iTerm2), JetBrains Mono with MiSans CJK fallback, and iTerm2-aligned cursor/scrollback/Option-as-Alt settings.
+* ghostty: Everforest Light Med, JetBrains Mono with MiSans CJK fallback, and iTerm2-aligned cursor/scrollback/Option-as-Alt settings.
 * gh: GitHub CLI config and aliases.
 * herdr: minimal terminal multiplexer/agent workspace config. Unspecified values follow Herdr defaults; explicit settings cover onboarding, theme, pane history, and toast delivery.
 
@@ -61,7 +61,8 @@ sourceDir = "/path/to/this/repo"
 
 Every key is optional. Without local data the templates fall back to neutral
 defaults and `chezmoi apply` still succeeds, so a fresh clone works before the
-private data exists.
+private data exists. For automatic Chinese input switching, install and enable
+WeType in macOS.
 
 Because these are templates, `chezmoi re-add` skips them — real values cannot
 leak back into the repo by accident. To change them, edit
@@ -109,7 +110,7 @@ Python is managed with [uv](https://docs.astral.sh/uv/).
 Local conventions:
 
 * uv is installed by Homebrew.
-* `dot_zprofile` disables the old pyenv shell hooks.
+* `dot_zprofile` leaves pyenv uninitialized.
 * `dot_zprofile` exports `UV_MANAGED_PYTHON=1`, so uv prefers Python versions it manages.
 * `dot_config/uv/dot_python-version` sets the default uv Python version to `3.11`.
 

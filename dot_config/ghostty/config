@@ -1,5 +1,5 @@
-# 固定 Solarized Light，不跟随 macOS 深浅色切换（对齐 iTerm2 Profile 基线）
-theme = solarized-light
+# 固定 Everforest Light Med（暖色低对比护眼浅色），不跟随 macOS 深浅色切换
+theme = Everforest Light Med
 
 # 主字体：JetBrains Mono（编程连字，终端显示清晰）
 font-family = "JetBrains Mono"
