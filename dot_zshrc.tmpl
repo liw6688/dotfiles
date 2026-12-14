@@ -2,17 +2,23 @@
 
 typeset -U PATH path fpath
 
-# 只把真实存在的目录加进 PATH，缺失的工具不污染 PATH。
-_prepend_path() { [[ -d $1 ]] && path=("$1" $path) }
-
-_prepend_path "$HOME/.kimi-code/bin"          # kimi-code
-_prepend_path "/opt/homebrew/opt/node/bin"        # pi 需要 brew 的 node
-_prepend_path "/opt/homebrew/opt/ffmpeg-full/bin" # 完整版包含 ass/subtitles/drawtext 滤镜
+# 交互工具按优先级排列。登录环境的基础 PATH 由 .zprofile 设置。
+_brew_prefix=${HOMEBREW_PREFIX:-/opt/homebrew}
+[[ -d $_brew_prefix ]] || _brew_prefix=/usr/local
+path=(
+  "$HOME/.opencode/bin"(-/N)
+  "$HOME/.local/bin"(-/N)
+  "$HOME/.grok/bin"(-/N)
+  "$_brew_prefix/opt/ffmpeg-full/bin"(-/N)
+  "$_brew_prefix/opt/node/bin"(-/N)
+  "$HOME/.kimi-code/bin"(-/N)
+  "${path[@]}"
+)
 
 # History
 HISTFILE="$HOME/.zsh_history"
-HISTSIZE=50000
-SAVEHIST=10000
+HISTSIZE=200000
+SAVEHIST=100000
 setopt EXTENDED_HISTORY HIST_EXPIRE_DUPS_FIRST HIST_IGNORE_DUPS
 setopt HIST_IGNORE_SPACE HIST_VERIFY SHARE_HISTORY
 
@@ -41,17 +47,31 @@ alias gcb='git checkout -b'
 # Minimal synchronous ys-style prompt.
 setopt PROMPT_SUBST
 _ys_precmd() {
-  local last_status=$? branch
+  local last_status=$? branch report oid venv=${VIRTUAL_ENV:t}
   _ys_exit_prompt=''
   (( last_status )) && _ys_exit_prompt="C:%F{red}${last_status}%f"
   _ys_venv_prompt=''
-  [[ -n ${VIRTUAL_ENV:-} ]] && _ys_venv_prompt=" %F{green}${VIRTUAL_ENV:t}%f"
+  [[ -n ${VIRTUAL_ENV:-} ]] && _ys_venv_prompt=" %F{green}${venv//\%/%%}%f"
 
   _ys_git_prompt=''
-  branch="$(GIT_OPTIONAL_LOCKS=0 command git symbolic-ref --quiet --short HEAD 2>/dev/null)" ||
-    branch="$(GIT_OPTIONAL_LOCKS=0 command git rev-parse --short HEAD 2>/dev/null)" || return 0
+  # 一次查询分支和工作区。非仓库不显示，其他错误用 ? 标记。
+  if ! report="$(LC_ALL=C command git --no-optional-locks status --porcelain=v2 --branch \
+      --no-ahead-behind --ignore-submodules=dirty 2>&1)"; then
+    [[ $report == *'fatal: not a git repository'* ]] || _ys_git_prompt=' %F{yellow}git:?%f'
+    return 0
+  fi
+  local -a lines=("${(@f)report}")
+  branch=${lines[2]#\# branch.head }
+  if [[ $lines[1] != '# branch.oid '* || $lines[2] != '# branch.head '* ]]; then
+    _ys_git_prompt=' %F{yellow}git:?%f'
+    return 0
+  fi
+  if [[ $branch == '(detached)' ]]; then
+    oid=${lines[1]#\# branch.oid }
+    branch=${oid[1,8]}
+  fi
   _ys_git_prompt=" %fon%F{blue} git:%F{cyan}${branch//\%/%%}"
-  if [[ -n "$(GIT_OPTIONAL_LOCKS=0 command git status --porcelain --ignore-submodules=dirty 2>/dev/null)" ]]; then
+  if [[ $lines[-1] != '# '* ]]; then
     _ys_git_prompt+=" %F{red}x%f"
   else
     _ys_git_prompt+=" %F{green}o%f"
@@ -75,29 +95,48 @@ PROMPT="
 PROXY_HTTP_PORT={{ if hasKey . "proxyHttpPort" }}{{ .proxyHttpPort }}{{ else }}6152{{ end }}
 PROXY_SOCKS_PORT={{ if hasKey . "proxySocksPort" }}{{ .proxySocksPort }}{{ else }}6153{{ end }}
 
-proxy_on() {
-  export http_proxy="http://127.0.0.1:${PROXY_HTTP_PORT}"
-  export https_proxy="$http_proxy"
-  export all_proxy="socks5://127.0.0.1:${PROXY_SOCKS_PORT}"
-  export no_proxy="localhost,127.0.0.1,::1"
-  echo "Proxy ON (${PROXY_HTTP_PORT}/${PROXY_SOCKS_PORT})"
-}
-
 proxy_off() {
-  unset http_proxy https_proxy all_proxy no_proxy
+  unset http_proxy https_proxy all_proxy no_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY
   echo "Proxy OFF"
 }
 
 # 用 zsh 内置的 ztcp 探测，不依赖 nc，也不额外起进程。
 _proxy_port_open() {
+  local REPLY
   zmodload -F zsh/net/tcp b:ztcp 2>/dev/null || return 1
   ztcp 127.0.0.1 "$1" 2>/dev/null || return 1
   ztcp -c "$REPLY" 2>/dev/null
   return 0
 }
 
-# 只在代理确实监听时自动开启，避免 git/curl/brew 连接被拒。
-_proxy_port_open "$PROXY_HTTP_PORT" && proxy_on >/dev/null
+proxy_on() {
+  local http="http://127.0.0.1:${PROXY_HTTP_PORT}"
+  local socks="socks5://127.0.0.1:${PROXY_SOCKS_PORT}"
+  local key
+  # 启动时仅清除指向本机失效端口的变量，保留其他代理。
+  if ! _proxy_port_open "$PROXY_HTTP_PORT"; then
+    for key in http_proxy https_proxy HTTP_PROXY HTTPS_PROXY; do
+      [[ ${(P)key} == "$http" ]] && unset "$key"
+    done
+    if ! _proxy_port_open "$PROXY_SOCKS_PORT"; then
+      for key in all_proxy ALL_PROXY; do
+        [[ ${(P)key} == "$socks" ]] && unset "$key"
+      done
+    fi
+    echo "Proxy unavailable (HTTP $PROXY_HTTP_PORT)"
+    return 1
+  fi
+  export http_proxy="$http" https_proxy="$http" HTTP_PROXY="$http" HTTPS_PROXY="$http"
+  export no_proxy="localhost,127.0.0.1,::1" NO_PROXY="localhost,127.0.0.1,::1"
+  if _proxy_port_open "$PROXY_SOCKS_PORT"; then
+    export all_proxy="$socks" ALL_PROXY="$socks"
+    echo "Proxy ON ($PROXY_HTTP_PORT/$PROXY_SOCKS_PORT)"
+  else
+    unset all_proxy ALL_PROXY
+    echo "Proxy ON (HTTP $PROXY_HTTP_PORT)"
+  fi
+}
+proxy_on >/dev/null || true
 
 # aj-rs 初始化时需要 compdef 来注册 j、jc、jo、jco 的补全。
 if [[ -o interactive && -t 0 ]]; then
@@ -116,16 +155,8 @@ command -v autojump >/dev/null 2>&1 && eval "$(autojump --init zsh)"
 # export HOMEBREW_API_DOMAIN="https://mirrors.ustc.edu.cn/homebrew-bottles/api"
 # export HOMEBREW_NO_ENV_HINTS="1"
 
-# 保持 CLI 安装器设置的优先级。
-_prepend_path "$HOME/.grok/bin"
-_prepend_path "$HOME/.local/bin"
-_prepend_path "$HOME/.opencode/bin"
-
 # Interactive editing. Install with brew install zsh-autosuggestions zsh-syntax-highlighting fzf
 if [[ -o interactive && -t 0 ]]; then
-  _brew_prefix=${HOMEBREW_PREFIX:-/opt/homebrew}
-  [[ -d $_brew_prefix ]] || _brew_prefix=/usr/local
-
   # Ctrl-R: history, Ctrl-T: paths, Alt-C: change directory, ** + Tab: fuzzy completion.
   if [[ -r $_brew_prefix/opt/fzf/shell/key-bindings.zsh ]]; then
     source "$_brew_prefix/opt/fzf/shell/key-bindings.zsh"
@@ -141,5 +172,5 @@ if [[ -o interactive && -t 0 ]]; then
   if [[ -r $_brew_prefix/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]]; then
     source "$_brew_prefix/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
   fi
-  unset _brew_prefix
 fi
+unset _brew_prefix
